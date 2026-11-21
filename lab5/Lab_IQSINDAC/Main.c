@@ -3,7 +3,7 @@
 #include "CPU_Rate.h"
 #include "Main.h"
 #include "PWM.h"
-// #include "ADC.h"
+#include "adc.h"
 #include "GPIO.h"
 #include "Timer.h"
 // #include "QEP.h"
@@ -13,6 +13,10 @@
 void InitMcbspb_SPIMaster(void);
 void DAC_0_Write(int Value);
 void DAC_1_Write(int Value);
+int filter_init(unsigned long timer_period, unsigned int timer_prescale);
+
+/* Use the existing RAML0 section without changing the linker command file. */
+#pragma SET_CODE_SECTION("ramfuncs")
 
 #define PI 3.14159265
 
@@ -26,53 +30,53 @@ _iq Time_Delta, Time;
 void main(void)
 {
 	TIMER_CONFIG timer_config;
+	ADC_CONFIG filter_adc_config = {0};
 	//	QEP_CONFIG qep_config;
 	//	PWM_CONFIG pwm_config;
 	//	ADC_CONFIG adc_config;
 
-	// -- отключение WatchDog таймера
+	// -- пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ WatchDog пїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 	disable_watchdog();
-	// -- глобальное отключение прерываний
+	// -- пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 	disable_interrupts();
-	// -- общие настройки периферии контроллера
+	// -- пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 	system_control_init();
 
-	// -- инициализация портов ввода-вывода
+	// -- пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ-пїЅпїЅпїЅпїЅпїЅпїЅ
 	gpio_init();
 
-	// -- инициализация структуры для настройки таймера
-	timer_config.period_in_cpu_cycles = 49L;
+	// -- пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ
+	timer_config.period_in_cpu_cycles = 9L; // 100 kHz with prescale = 149
 	timer_config.prescale = 149;
-	// -- инициализация таймера и запуск
-	timer0_init(&timer_config);
+	// -- пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅ
 
-	// -- Заполнение структуры для настройки PWM
+	// -- пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ PWM
 	//	pwm_config.period_in_cpu_cycles = TBPRDVALUE;
 	//	pwm_config.count_mode = PWM_COUNT_UP_DOWN;
 	//	pwm_config.tristate_enable = PWM_TRISTATE_DISABLE;
 	//	pwm_config.deadband = DBREDVALUE;
-	// -- Инициализация PWM
+	// -- пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ PWM
 	//	pwm_init(&pwm_config);
 
-	// -- Заполнение структуры для настройки АЦП
+	// -- пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ
 	//	adc_config.conversion_num = 3;
 	//	adc_config.conversion0_src = ADCINA0;
 	//	adc_config.conversion1_src = ADCINA1;
 	//	adc_config.conversion2_src = ADCINA2;
-	// -- Инициализация АЦП
+	// -- пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ
 	//	adc_init(&adc_config);
 
-	// -- Заполнение структуры для настройки QEP-1
+	// -- пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ QEP-1
 	//	qep_config.reset_mode = QEP_RESET_ON_MAXIMUM;
 	//	qep_config.resolution_in_discretes = 1999;
 	//	qep_config.value_to_compare = 0x500;
-	// -- Иницализация QEP-1
+	// -- пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ QEP-1
 	//	qep1_init(&qep_config);
 
-	// -- Инициализация CAN-A
+	// -- пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ CAN-A
 	//	cana_init();
 
-	// -- Инициализация MCPSB-B
+	// -- пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ MCPSB-B
 	//	mcbspb_init();
 
 	// Initialize SPI for DAC Interface.
@@ -85,9 +89,23 @@ void main(void)
 	}
 	Null_Value = McbspbRegs.DRR1.all;
 
+	// = 2*pi*f/fs
 	Time_Delta = _IQ(0.00824 * PI);
 
 	Time = _IQ(0.);
+
+	if (!filter_init(timer_config.period_in_cpu_cycles, timer_config.prescale))
+	{
+		for (;;) {} // Invalid filter frequencies or configuration.
+	}
+	filter_adc_config.conversion_num = 1;
+	filter_adc_config.conversion0_src = ADCINA0;
+	adc_init(&filter_adc_config);
+	AdcRegs.ADCTRL2.bit.EPWM_SOCA_SEQ1 = 0; // Timer0 starts conversions in software.
+	AdcRegs.ADCTRL2.bit.RST_SEQ1 = 1;
+	AdcRegs.ADCST.bit.INT_SEQ1_CLR = 1;
+	timer0_init(&timer_config); // Start after filter, ADC and DAC are ready.
+	CpuTimer0Regs.TCR.bit.TRB = 1; // Reload the configured period and prescaler.
 
 	EINT;
 
@@ -97,7 +115,7 @@ void main(void)
 }
 
 //------------------------------------------------------------------------
-// процедура инициализации портов ввода-вывода
+// пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ-пїЅпїЅпїЅпїЅпїЅпїЅ
 void gpio_init(void)
 {
 	// -- LED pins initialization
@@ -144,13 +162,13 @@ void forever_loop(void)
 	}
 }
 
-// глобальное включение прерываний
+// пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 void enable_interrupts(void)
 {
 	EINT;
 }
 
-// глобальное отключение прерываний
+// пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 void disable_interrupts(void)
 {
 	DINT;
