@@ -3,7 +3,7 @@
 #include "CPU_Rate.h"
 #include "Main.h"
 #include "PWM.h"
-#include "adc.h"
+// #include "ADC.h"
 #include "GPIO.h"
 #include "Timer.h"
 // #include "QEP.h"
@@ -13,10 +13,6 @@
 void InitMcbspb_SPIMaster(void);
 void DAC_0_Write(int Value);
 void DAC_1_Write(int Value);
-int filter_init(unsigned long timer_period, unsigned int timer_prescale);
-
-/* Use the existing RAML0 section without changing the linker command file. */
-#pragma SET_CODE_SECTION("ramfuncs")
 
 #define PI 3.14159265
 
@@ -25,58 +21,57 @@ unsigned int Null_Value;
 
 // Define GlabalQ for IQmath.gel
 long GlobalQ = GLOBAL_Q;
-_iq Time_Delta, Time;
+_iq time_delta, time;
 
 void main(void)
 {
 	TIMER_CONFIG timer_config;
-	ADC_CONFIG filter_adc_config = {0};
 	//	QEP_CONFIG qep_config;
 	//	PWM_CONFIG pwm_config;
 	//	ADC_CONFIG adc_config;
 
-	// -- ���������� WatchDog �������
+	// -- отключение WatchDog таймера
 	disable_watchdog();
-	// -- ���������� ���������� ����������
+	// -- глобальное отключение прерываний
 	disable_interrupts();
-	// -- ����� ��������� ��������� �����������
+	// -- общие настройки периферии контроллера
 	system_control_init();
 
-	// -- ������������� ������ �����-������
+	// -- инициализация портов ввода-вывода
 	gpio_init();
 
-	// -- ������������� ��������� ��� ��������� �������
-	timer_config.period_in_cpu_cycles = 9L; // 100 kHz with prescale = 149
+	// -- инициализация структуры для настройки таймера
+	timer_config.period_in_cpu_cycles = 9L; // 150 MHz / 150 / 10 = 100 kHz.
 	timer_config.prescale = 149;
-	// -- ������������� ������� � ������
+	timer0_init(&timer_config);
 
-	// -- ���������� ��������� ��� ��������� PWM
+	// -- Заполнение структуры для настройки PWM
 	//	pwm_config.period_in_cpu_cycles = TBPRDVALUE;
 	//	pwm_config.count_mode = PWM_COUNT_UP_DOWN;
 	//	pwm_config.tristate_enable = PWM_TRISTATE_DISABLE;
 	//	pwm_config.deadband = DBREDVALUE;
-	// -- ������������� PWM
+	// -- Инициализация PWM
 	//	pwm_init(&pwm_config);
 
-	// -- ���������� ��������� ��� ��������� ���
+	// -- Заполнение структуры для настройки АЦП
 	//	adc_config.conversion_num = 3;
 	//	adc_config.conversion0_src = ADCINA0;
 	//	adc_config.conversion1_src = ADCINA1;
 	//	adc_config.conversion2_src = ADCINA2;
-	// -- ������������� ���
+	// -- Инициализация АЦП
 	//	adc_init(&adc_config);
 
-	// -- ���������� ��������� ��� ��������� QEP-1
+	// -- Заполнение структуры для настройки QEP-1
 	//	qep_config.reset_mode = QEP_RESET_ON_MAXIMUM;
 	//	qep_config.resolution_in_discretes = 1999;
 	//	qep_config.value_to_compare = 0x500;
-	// -- ������������ QEP-1
+	// -- Иницализация QEP-1
 	//	qep1_init(&qep_config);
 
-	// -- ������������� CAN-A
+	// -- Инициализация CAN-A
 	//	cana_init();
 
-	// -- ������������� MCPSB-B
+	// -- Инициализация MCPSB-B
 	//	mcbspb_init();
 
 	// Initialize SPI for DAC Interface.
@@ -89,23 +84,9 @@ void main(void)
 	}
 	Null_Value = McbspbRegs.DRR1.all;
 
-	// = 2*pi*f/fs
-	Time_Delta = _IQ(0.00824 * PI);
-
-	Time = _IQ(0.);
-
-	if (!filter_init(timer_config.period_in_cpu_cycles, timer_config.prescale))
-	{
-		for (;;) {} // Invalid filter frequencies or configuration.
-	}
-	filter_adc_config.conversion_num = 1;
-	filter_adc_config.conversion0_src = ADCINA0;
-	adc_init(&filter_adc_config);
-	AdcRegs.ADCTRL2.bit.EPWM_SOCA_SEQ1 = 0; // Timer0 starts conversions in software.
-	AdcRegs.ADCTRL2.bit.RST_SEQ1 = 1;
-	AdcRegs.ADCST.bit.INT_SEQ1_CLR = 1;
-	timer0_init(&timer_config); // Start after filter, ADC and DAC are ready.
-	CpuTimer0Regs.TCR.bit.TRB = 1; // Reload the configured period and prescaler.
+	// Шаг фазы синуса в радианах за отсчёт: 2*pi*f/Fs.
+	time_delta = _IQ(0.001 * PI);
+	time = _IQ(PI / 2);
 
 	EINT;
 
@@ -115,7 +96,7 @@ void main(void)
 }
 
 //------------------------------------------------------------------------
-// ��������� ������������� ������ �����-������
+// процедура инициализации портов ввода-вывода
 void gpio_init(void)
 {
 	// -- LED pins initialization
@@ -162,13 +143,13 @@ void forever_loop(void)
 	}
 }
 
-// ���������� ��������� ����������
+// глобальное включение прерываний
 void enable_interrupts(void)
 {
 	EINT;
 }
 
-// ���������� ���������� ����������
+// глобальное отключение прерываний
 void disable_interrupts(void)
 {
 	DINT;
