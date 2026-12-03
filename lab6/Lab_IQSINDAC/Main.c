@@ -13,6 +13,7 @@
 void InitMcbspb_SPIMaster(void);
 void DAC_0_Write(int Value);
 void DAC_1_Write(int Value);
+void fir_init(void);
 
 #define PI 3.14159265
 
@@ -41,7 +42,7 @@ void main(void)
 	gpio_init();
 
 	// -- инициализация структуры для настройки таймера
-	timer_config.period_in_cpu_cycles = 49L;
+	timer_config.period_in_cpu_cycles = 9L;
 	timer_config.prescale = 149;
 	// -- инициализация таймера и запуск
 	timer0_init(&timer_config);
@@ -88,6 +89,7 @@ void main(void)
 	Time_Delta = _IQ(0.00824 * PI);
 
 	Time = _IQ(0.);
+	fir_init();
 
 	EINT;
 
