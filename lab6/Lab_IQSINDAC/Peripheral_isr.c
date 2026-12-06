@@ -1,4 +1,5 @@
 #include "Timer.h"
+#include "Peripheral_isr.h"
 // #include "PWM.h"
 // #include "QEP.h"
 #include "DSP2833x_Device.h"
@@ -15,9 +16,10 @@ void DAC_1_Write(int Value);
 
 #define SIN_METHOD_CHEBYSHEV 1
 #define SIN_METHOD_CORDIC 2
-#define SIN_METHOD SIN_METHOD_CORDIC
+#define SIN_METHOD_IQMATH 3
+#define SIN_METHOD SIN_METHOD_IQMATH
 
-double A1;
+_iq A1 = _IQ(0.5);
 int epwm1_irq_cnt;
 _iq SIN_Value;
 int DAC_Value;
@@ -122,34 +124,96 @@ static _iq sin_cordic(_iq theta)
 	return (sign > 0) ? y : -y;
 }
 
+#define FIR_ORDER 20
+#define FIR_N (FIR_ORDER+1)
+#if GLOBAL_Q != 28
+#error FIR coefficients require GLOBAL_Q=28
+#endif
+
+static const _iq Fir_B[FIR_N] = {
+	_IQ(0.0L), _IQ(-0.0021222718060016632080078125L), _IQ(-0.0063253529369831085205078125L),
+	_IQ(-0.011611811816692352294921875L), _IQ(-0.01235465705394744873046875L), _IQ(0.0L),
+	_IQ(0.031774498522281646728515625L), _IQ(0.0814359076321125030517578125L), _IQ(0.137493781745433807373046875L),
+	_IQ(0.1821254901587963104248046875L), _IQ(0.1991688311100006103515625L), _IQ(0.1821254901587963104248046875L),
+	_IQ(0.137493781745433807373046875L), _IQ(0.0814359076321125030517578125L), _IQ(0.031774498522281646728515625L),
+	_IQ(0.0L), _IQ(-0.01235465705394744873046875L), _IQ(-0.011611811816692352294921875L),
+	_IQ(-0.0063253529369831085205078125L), _IQ(-0.0021222718060016632080078125L), _IQ(0.0L)
+};
+static _iq Fir_X[FIR_N];
+static int Fir_Position;
+_iq Fir_Out;
+int Fir_Ready;
+int DAC_Fir_Value;
+
+void fir_filter(_iq x)
+{
+	_iq y = 0;
+	int k, position = Fir_Position;
+
+	Fir_X[position] = x;
+	for (k = 0; k < FIR_N; k++)
+	{
+		y += _IQmpy(Fir_B[k], Fir_X[position]);
+		position--;
+		if (position < 0)
+			position = FIR_N-1;
+	}
+	Fir_Position++;
+	if (Fir_Position == FIR_N)
+		Fir_Position = 0;
+	Fir_Out = y;
+	Fir_Ready = 1;
+}
+
+void fir_init(void)
+{
+	int k;
+	for (k = 0; k < FIR_N; k++)
+		Fir_X[k] = 0;
+	Fir_Position = 0;
+	Fir_Out = 0;
+	Fir_Ready = 0;
+}
+
 interrupt void timer0_isr(void)
 {
-
-	A1 = 0.5;
 
 	gpio0_clear();
 
 #if SIN_METHOD == SIN_METHOD_CHEBYSHEV
 	SIN_Value = sin_chebyshev(Time);
-#else
+#elif SIN_METHOD == SIN_METHOD_CORDIC
 	SIN_Value = sin_cordic(Time);
+#elif SIN_METHOD == SIN_METHOD_IQMATH
+	SIN_Value = _IQsin(Time);
+#else
+#error Unsupported SIN_METHOD
 #endif
-	SIN_Value = _IQmpy(SIN_Value, _IQ(A1));
-
+	SIN_Value = _IQmpy(SIN_Value, A1);
+        
 	if (SIN_Value > _IQ(0.999))
 		SIN_Value = _IQ(0.999);
 	if (SIN_Value < _IQ(-0.999))
 		SIN_Value = _IQ(-0.999);
 
+	fir_filter(SIN_Value);
+
 	gpio0_set();
 
 	DAC_Value = _IQtoQ11(SIN_Value);
 	DAC_1_Write(DAC_Value);
-
-	Time = Time + Time_Delta;
-	if (Time >= _IQ(2 * PI))
+	if (Fir_Ready)
 	{
-		Time = Time - _IQ(2 * PI);
+		DAC_Fir_Value = _IQtoQ11(Fir_Out);
+		DAC_0_Write(DAC_Fir_Value);
+	}
+
+	// Time = (Time + Time_Delta) mod 2*pi. Сначала вычитаем 2*pi: Time + Time_Delta
+	// может быть больше 8 (предел Q28), если Time_Delta близко к pi (f близко к FS/2)
+	Time = Time - _IQ(2 * PI) + Time_Delta;
+	if (Time < 0)
+	{
+		Time = Time + _IQ(2 * PI);
 	}
 
 	// Timer0 Interrupt Flag Clear
