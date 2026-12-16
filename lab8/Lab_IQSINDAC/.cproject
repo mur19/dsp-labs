@@ -153,7 +153,7 @@
     </storageModule>
     <storageModule moduleId="org.eclipse.cdt.core.LanguageSettingsProviders"/>
     <storageModule moduleId="cdtBuildSystem" version="4.0.0">
-        <project id="Lab_IQSINDAC_lab5.com.ti.ccstudio.buildDefinitions.C2000.ProjectType.476289739" name="C2000" projectType="com.ti.ccstudio.buildDefinitions.C2000.ProjectType"/>
+        <project id="Lab_IQSINDAC_lab8.com.ti.ccstudio.buildDefinitions.C2000.ProjectType.476289739" name="C2000" projectType="com.ti.ccstudio.buildDefinitions.C2000.ProjectType"/>
     </storageModule>
     <storageModule moduleId="scannerConfiguration"/>
     <storageModule moduleId="org.eclipse.cdt.core.language.mapping">
